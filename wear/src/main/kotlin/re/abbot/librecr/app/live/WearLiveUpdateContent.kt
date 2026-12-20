@@ -41,8 +41,18 @@ internal data class WearLiveUpdateContent(
         ?: if (status == Status.VALUE_UNAVAILABLE) "NA" else "--"
     val delta: String get() = reading?.deltaMgDlPerMin?.takeIf { it.isFinite() }
         ?.let(unit::formatDelta) ?: "--"
-    val primaryText: String get() = if (reading == null) value else
-        listOf(arrow, value, "Δ $delta").filter { it.isNotBlank() }.joinToString(" ")
+    val primaryText: String get() = readingText(WearLiveUpdateField.ALL)
+
+    /** The card always keeps its details. Recents only gets the selected fields and its own timer. */
+    fun readingText(fields: Set<WearLiveUpdateField>): String = buildList {
+        if (WearLiveUpdateField.TREND in fields && arrow.isNotEmpty()) add(arrow)
+        if (showsValue(fields)) add(value)
+        if (WearLiveUpdateField.DELTA in fields && reading != null) add("Δ $delta")
+    }.joinToString(" ")
+
+    // A non-numeric packet has no delta. Use a single NA for either or both numeric fields.
+    private fun showsValue(fields: Set<WearLiveUpdateField>) =
+        WearLiveUpdateField.GLUCOSE in fields || (reading == null && WearLiveUpdateField.DELTA in fields)
 
     /** Static bitmap text must remain truthful even while Wear cannot run an app repaint. */
     fun observationTime(zoneId: ZoneId = ZoneId.systemDefault()): String =
@@ -57,10 +67,20 @@ internal data class WearLiveUpdateContent(
      * (and it hides the chronometer in the chip), so the minutes advance only when the app reposts:
      * GlucoseAgeAlarm wakes the app for that while readings are missing.
      */
-    fun chipText(nowMs: Long): String? = when {
-        status == Status.VALUE_UNAVAILABLE -> "NA · ${ageLabel(nowMs)}"
-        reading == null -> null
-        else -> "$value  ·  $delta · ${ageLabel(nowMs)}"
+    fun chipText(nowMs: Long, fields: Set<WearLiveUpdateField> = WearLiveUpdateField.ALL): String? {
+        if (!hasFreshObservation) return null
+        // A trend-only chip must explicitly suppress the system's fallback timer with empty text.
+        return buildString {
+            if (showsValue(fields)) append(value)
+            if (WearLiveUpdateField.DELTA in fields && reading != null) {
+                if (isNotEmpty()) append("  ·  ")
+                append(delta)
+            }
+            if (WearLiveUpdateField.AGE in fields) {
+                if (isNotEmpty()) append(" · ")
+                append(ageLabel(nowMs))
+            }
+        }
     }
 
     /** Next change of the minute label while fresh, shared with the age complication. */

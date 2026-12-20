@@ -6,6 +6,11 @@
         <item name="android:windowBackground">?android:attr/colorBackground</item>
     </style>
 
+    <style name="Theme.GlucoRitm.Auto" parent="Theme.GlucoRitm">
+        <item name="colorAccent">@color/glucose_widget_primary</item>
+        <item name="android:colorAccent">@color/glucose_widget_primary</item>
+    </style>
+
     <!-- Standby must not inherit the dark app surface (#0E1514): on OLED that would keep
          the entire display lit. This theme also covers the window before Compose renders. -->
     <style name="Theme.GlucoRitm.Standby" parent="Theme.AppCompat.NoActionBar">

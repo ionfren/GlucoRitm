@@ -1,6 +1,8 @@
 package re.abbot.librecr.app.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -36,11 +38,11 @@ data class AlarmSettings(
     val persistentLowMgDl: Int = 70,
     val persistentLowMinutes: Int = 30,
     /**
-     * Gentle wake on the watch: inside [watchGentleStartMinutes, watchGentleEndMinutes) a
-     * non-urgent alarm starts as soft taps on the watch and the phone rings only if it is not
-     * answered there within 10 minutes. An urgent low rings on both at once.
+     * Gentle wake starts non-urgent alarms on the watch. An urgent low rings on both at once.
+     * The optional watch window only controls routing after the alarm is allowed to fire.
      */
     val watchGentleWakeEnabled: Boolean = false,
+    val watchGentleHoursEnabled: Boolean = false,
     val watchGentleStartMinutes: Int = 22 * 60,
     val watchGentleEndMinutes: Int = 7 * 60,
 )
@@ -62,6 +64,15 @@ data class LiveUpdateSettings(
     val showTrendOnLockScreen: Boolean = true,
     val showDeltaOnLockScreen: Boolean = true,
 )
+
+/** Applies to the glucose artwork. Android Auto controls the surrounding player. */
+enum class AutoMediaTheme {
+    SYSTEM, LIGHT, DARK;
+
+    companion object {
+        fun fromName(name: String?): AutoMediaTheme = entries.firstOrNull { it.name == name } ?: SYSTEM
+    }
+}
 
 /** All user-facing app settings (presentation, targets, alarms, language, cloud). */
 data class AppSettings(
@@ -87,6 +98,9 @@ data class AppSettings(
     val glucoseBroadcast: GlucoseBroadcastSettings = GlucoseBroadcastSettings(),
     /** Opt-in experimental glucose notifications during Android Auto projection only. */
     val androidAutoNotificationsEnabled: Boolean = false,
+    /** Independent opt-in because media controls can also display glucose on the phone. */
+    val androidAutoMediaEnabled: Boolean = false,
+    val androidAutoMediaTheme: AutoMediaTheme = AutoMediaTheme.SYSTEM,
     /** Dedicated BMW Connected Apps screen, started by AAIdrive while the car is connected. */
     val bmwIDriveEnabled: Boolean = false,
     val bmwIDriveDisplayMode: BmwIDriveDisplayMode = BmwIDriveDisplayMode.AUTO,
@@ -100,7 +114,9 @@ data class AppSettings(
  * Persists [AppSettings] in a dedicated DataStore (separate from the BLE session store). Exposed
  * as a single [settingsFlow] plus granular setters so screens can update one field at a time.
  */
-class SettingsStore(private val context: Context) {
+class SettingsStore internal constructor(private val dataStore: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.settingsDataStore)
+
     private val keyUnit = stringPreferencesKey("glucose_unit")
     private val keyTargetLow = intPreferencesKey("target_low")
     private val keyTargetHigh = intPreferencesKey("target_high")
@@ -133,6 +149,7 @@ class SettingsStore(private val context: Context) {
     private val keyPersistentLow = intPreferencesKey("alarm_persistent_low_mgdl")
     private val keyPersistentLowMin = intPreferencesKey("alarm_persistent_low_minutes")
     private val keyWatchGentleEnabled = booleanPreferencesKey("alarm_watch_gentle_enabled")
+    private val keyWatchGentleHoursEnabled = booleanPreferencesKey("alarm_watch_gentle_hours_enabled")
     private val keyWatchGentleStart = intPreferencesKey("alarm_watch_gentle_start")
     private val keyWatchGentleEnd = intPreferencesKey("alarm_watch_gentle_end")
 
@@ -144,6 +161,8 @@ class SettingsStore(private val context: Context) {
     private val keyGlucoseBroadcastEnabled = booleanPreferencesKey("glucose_broadcast_enabled")
     private val keyGlucoseBroadcastDestinations = stringPreferencesKey("glucose_broadcast_destinations")
     private val keyAndroidAutoNotificationsEnabled = booleanPreferencesKey("android_auto_notifications_enabled")
+    private val keyAndroidAutoMediaEnabled = booleanPreferencesKey("android_auto_media_enabled")
+    private val keyAndroidAutoMediaTheme = stringPreferencesKey("android_auto_media_theme")
     private val keyBmwIDriveEnabled = booleanPreferencesKey("bmw_idrive_enabled")
     private val keyBmwIDriveDisplayMode = stringPreferencesKey("bmw_idrive_display_mode")
     private val keyLiveUpdatesStatusChipEnabled = booleanPreferencesKey("live_updates_status_chip_enabled")
@@ -166,7 +185,7 @@ class SettingsStore(private val context: Context) {
     private val keyWearDeltaLowColor = intPreferencesKey("wear_appearance_delta_low_color")
     private val keyWearDeltaHighColor = intPreferencesKey("wear_appearance_delta_high_color")
 
-    val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { p ->
+    val settingsFlow: Flow<AppSettings> = dataStore.data.map { p ->
         val defaults = AlarmSettings()
         val targetLow = p[keyTargetLow] ?: 70
         val targetHigh = p[keyTargetHigh] ?: 180
@@ -205,6 +224,9 @@ class SettingsStore(private val context: Context) {
                 persistentLowMgDl = p[keyPersistentLow] ?: defaults.persistentLowMgDl,
                 persistentLowMinutes = p[keyPersistentLowMin] ?: defaults.persistentLowMinutes,
                 watchGentleWakeEnabled = p[keyWatchGentleEnabled] ?: defaults.watchGentleWakeEnabled,
+                // Older versions always applied the watch window when gentle wake was enabled.
+                watchGentleHoursEnabled = p[keyWatchGentleHoursEnabled] ?: p[keyWatchGentleEnabled]
+                    ?: defaults.watchGentleHoursEnabled,
                 watchGentleStartMinutes = p[keyWatchGentleStart] ?: defaults.watchGentleStartMinutes,
                 watchGentleEndMinutes = p[keyWatchGentleEnd] ?: defaults.watchGentleEndMinutes,
             ),
@@ -227,6 +249,8 @@ class SettingsStore(private val context: Context) {
                 destinationPackages = p[keyGlucoseBroadcastDestinations] ?: "",
             ),
             androidAutoNotificationsEnabled = p[keyAndroidAutoNotificationsEnabled] ?: false,
+            androidAutoMediaEnabled = p[keyAndroidAutoMediaEnabled] ?: false,
+            androidAutoMediaTheme = AutoMediaTheme.fromName(p[keyAndroidAutoMediaTheme]),
             bmwIDriveEnabled = p[keyBmwIDriveEnabled] ?: false,
             bmwIDriveDisplayMode = BmwIDriveDisplayMode.fromName(p[keyBmwIDriveDisplayMode]),
             wearAppearance = WearAppearanceSettings(
@@ -299,6 +323,14 @@ class SettingsStore(private val context: Context) {
         it[keyAndroidAutoNotificationsEnabled] = enabled
     }
 
+    suspend fun setAndroidAutoMediaEnabled(enabled: Boolean) = edit {
+        it[keyAndroidAutoMediaEnabled] = enabled
+    }
+
+    suspend fun setAndroidAutoMediaTheme(theme: AutoMediaTheme) = edit {
+        it[keyAndroidAutoMediaTheme] = theme.name
+    }
+
     suspend fun setTargets(low: Int, high: Int) = edit {
         it[keyTargetLow] = low
         it[keyTargetHigh] = high
@@ -348,6 +380,7 @@ class SettingsStore(private val context: Context) {
         it[keyPersistentLow] = a.persistentLowMgDl
         it[keyPersistentLowMin] = a.persistentLowMinutes
         it[keyWatchGentleEnabled] = a.watchGentleWakeEnabled
+        it[keyWatchGentleHoursEnabled] = a.watchGentleHoursEnabled
         it[keyWatchGentleStart] = a.watchGentleStartMinutes
         it[keyWatchGentleEnd] = a.watchGentleEndMinutes
     }
@@ -368,7 +401,7 @@ class SettingsStore(private val context: Context) {
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        context.settingsDataStore.edit(block)
+        dataStore.edit(block)
     }
 }
 

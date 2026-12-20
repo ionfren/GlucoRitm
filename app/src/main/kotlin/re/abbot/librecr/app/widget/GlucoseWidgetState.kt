@@ -150,7 +150,7 @@ private fun mmolDelta(mgDlPerMin: Double): String {
 }
 
 /** Picker preview: a plausible in-range afternoon, never the user's own data. */
-internal fun previewGlucoseWidgetUi(nowMs: Long): GlucoseWidgetUi {
+internal fun previewGlucoseWidgetUi(nowMs: Long, unit: GlucoseUnit = GlucoseUnit.MG_DL): GlucoseWidgetUi {
     val end = nowMs / 60_000L * 60_000L
     val values = intArrayOf(
         146, 151, 158, 166, 174, 181, 186, 188, 185, 178, 168, 157, 146, 136, 128, 121, 115, 110, 106,
@@ -161,10 +161,10 @@ internal fun previewGlucoseWidgetUi(nowMs: Long): GlucoseWidgetUi {
     }
     return GlucoseWidgetUi(
         status = WidgetReadingStatus.CURRENT,
-        value = "112",
-        unit = GlucoseUnit.MG_DL.label,
+        value = unit.format(values.last()),
+        unit = unit.label,
         trend = "RISING",
-        delta = "+1.1",
+        delta = if (unit == GlucoseUnit.MG_DL) "+1.1" else mmolDelta(1.1),
         range = WidgetGlucoseRange.IN_RANGE,
         measuredAtMs = end - 60_000L,
         targetLow = 70,

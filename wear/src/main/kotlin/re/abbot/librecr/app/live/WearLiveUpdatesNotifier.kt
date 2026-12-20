@@ -48,6 +48,8 @@ object WearLiveUpdatesNotifier {
     private const val NOTIFICATION_ID = 1
     private const val PREFERENCES = "wear_live_updates"
     private const val ENABLED = "enabled"
+    private const val DISPLAY_MODE = "display_mode"
+    private const val CUSTOM_FIELDS = "custom_fields"
     internal const val ACTION_UNPIN = "re.abbot.librecr.app.live.UNPIN"
     internal const val ACTION_PIN = "re.abbot.librecr.app.live.PIN"
     internal const val ACTION_DISMISS = "re.abbot.librecr.app.live.DISMISS"
@@ -55,6 +57,11 @@ object WearLiveUpdatesNotifier {
 
     private val mutableEnabled = MutableStateFlow(true)
     val enabled = mutableEnabled.asStateFlow()
+    private val mutableDisplayMode = MutableStateFlow(WearLiveUpdateDisplayMode.FULL)
+    val displayMode = mutableDisplayMode.asStateFlow()
+    private val mutableCustomFields = MutableStateFlow(WearLiveUpdateField.ALL)
+    val customFields = mutableCustomFields.asStateFlow()
+    private val fields get() = displayMode.value.fields(customFields.value)
     private var initialized = false
     private var foregroundRunning = false
     private var foregroundService: WeakReference<Service>? = null
@@ -83,8 +90,10 @@ object WearLiveUpdatesNotifier {
         if (initialized) return
         initialized = true
         val app = context.applicationContext
-        mutableEnabled.value = app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-            .getBoolean(ENABLED, true)
+        val preferences = app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        mutableEnabled.value = preferences.getBoolean(ENABLED, true)
+        mutableDisplayMode.value = WearLiveUpdateDisplayMode.fromPreference(preferences.getString(DISPLAY_MODE, null))
+        mutableCustomFields.value = WearLiveUpdateField.fromPreference(preferences.getStringSet(CUSTOM_FIELDS, null))
         updateObservationMode()
         scope.launch {
             collectWearLiveUpdates(
@@ -112,7 +121,7 @@ object WearLiveUpdatesNotifier {
     }
 
     private fun updateObservationMode() {
-        observationMode.value = WearLiveUpdateMode.from(enabled.value, foregroundRunning)
+        observationMode.value = WearLiveUpdateMode.from(enabled.value, foregroundRunning, fields)
     }
 
     private fun currentContent(nowMs: Long): WearLiveUpdateContent = latest.copy(
@@ -132,14 +141,51 @@ object WearLiveUpdatesNotifier {
             // Wear can retain an OngoingActivity after its extras disappear from an updated FGS
             // notification. Remove that notification before registering the ordinary one; the
             // service/connection itself keeps running throughout this synchronous handoff.
-            foregroundService?.get()?.let { service ->
-                service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
-                maybePosted = false
-                lastNotificationKey = null
-                startForeground(service)
-            }
+            replaceForegroundNotification()
         }
         refresh(context)
+    }
+
+    @Synchronized
+    fun setDisplayMode(context: Context, displayMode: WearLiveUpdateDisplayMode) {
+        if (mutableDisplayMode.value == displayMode) return
+        val previous = fields
+        mutableDisplayMode.value = displayMode
+        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit().putString(DISPLAY_MODE, displayMode.preferenceValue).apply()
+        applyFieldChange(context, previous)
+    }
+
+    @Synchronized
+    fun setCustomFields(context: Context, fields: Set<WearLiveUpdateField>) {
+        if (fields.isEmpty() || fields == customFields.value) return
+        val previous = this.fields
+        mutableCustomFields.value = fields.toSet()
+        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit().putStringSet(CUSTOM_FIELDS, fields.mapTo(mutableSetOf()) { it.preferenceValue }).apply()
+        applyFieldChange(context, previous)
+    }
+
+    private fun applyFieldChange(context: Context, previous: Set<WearLiveUpdateField>) {
+        if (!enabled.value || previous == fields) return
+        updateObservationMode()
+        if ((WearLiveUpdateField.TREND in previous) != (WearLiveUpdateField.TREND in fields)) {
+            // Wear can keep the previous chip icon even after both notification and OngoingActivity
+            // extras contain the new resource. Remove the old presentation before posting it again.
+            // Only the notification is replaced; the BLE service/connection keeps running.
+            if (foregroundRunning) replaceForegroundNotification()
+            else cancelIfPosted(context.applicationContext)
+        }
+        refresh(context)
+    }
+
+    private fun replaceForegroundNotification() {
+        foregroundService?.get()?.let { service ->
+            service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            maybePosted = false
+            lastNotificationKey = null
+            startForeground(service)
+        }
     }
 
     /** Registration and updates share the monitor so no relay update can race startForeground. */
@@ -158,7 +204,7 @@ object WearLiveUpdatesNotifier {
             service.startForeground(NOTIFICATION_ID, notification)
         }
         maybePosted = true
-        lastNotificationKey = content.notificationKey(enabled.value, foregroundRunning, nowMs)
+        lastNotificationKey = content.notificationKey(enabled.value, foregroundRunning, nowMs, fields = fields)
         scheduleAgeAlarm(service, content, nowMs)
     }
 
@@ -192,7 +238,7 @@ object WearLiveUpdatesNotifier {
             cancelIfPosted(app)
             return
         }
-        val key = content.notificationKey(enabled.value, foregroundRunning, nowMs)
+        val key = content.notificationKey(enabled.value, foregroundRunning, nowMs, fields = fields)
         if (maybePosted && key == lastNotificationKey) return
         ensureChannel(app)
         runCatching { manager(app).notify(NOTIFICATION_ID, buildNotification(app, content, nowMs)) }
@@ -204,14 +250,15 @@ object WearLiveUpdatesNotifier {
     }
 
     /**
-     * Only the pinned chip shows minutes. A relayed card also has an OS timeout, so it needs just
-     * the label changes; the foreground card has none and needs the expiry repost as well.
+     * A relayed card has an OS timeout. A foreground card showing readings must still clear them
+     * at expiry, even if the user has hidden the minute label and the watch is asleep.
      */
     private fun scheduleAgeAlarm(context: Context, content: WearLiveUpdateContent, nowMs: Long) {
         val delayMs = when {
-            !enabled.value -> null
-            foregroundRunning -> content.nextRefreshDelayMs(nowMs)
-            else -> content.nextAgeLabelDelayMs(nowMs)
+            !enabled.value || fields.isEmpty() -> null
+            foregroundRunning -> content.nextRefreshDelayMs(nowMs, showAge = WearLiveUpdateField.AGE in fields)
+            WearLiveUpdateField.AGE in fields -> content.nextAgeLabelDelayMs(nowMs)
+            else -> null
         }
         GlucoseAgeAlarm.update(context, GlucoseAgeAlarm.Surface.LIVE_UPDATE_CHIP, delayMs, nowMs)
     }
@@ -227,6 +274,8 @@ object WearLiveUpdatesNotifier {
     private fun buildNotification(context: Context, content: WearLiveUpdateContent, nowMs: Long): Notification {
         val fresh = content.hasFreshObservation
         val pinned = enabled.value
+        val visible = if (pinned) fields else WearLiveUpdateField.ALL
+        val smallIcon = if (WearLiveUpdateField.TREND in visible) trendIcon(content) else R.drawable.ic_launcher_monochrome
         val timeoutMs = if (fresh && !foregroundRunning) {
             (content.observedAtMs + WEAR_GLUCOSE_DISPLAY_HOLD_MS - nowMs).coerceAtLeast(1L)
         } else null
@@ -249,7 +298,7 @@ object WearLiveUpdatesNotifier {
             else -> statusText
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(trendIcon(content))
+            .setSmallIcon(smallIcon)
             .setContentTitle(if (fresh) statusText else context.getString(R.string.wear_live_title))
             .setContentText(detail)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -284,32 +333,51 @@ object WearLiveUpdatesNotifier {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && fresh && pinned) {
             // Wear OS 7 uses the same API. Standard style is supported; MetricStyle is not.
             builder.setRequestPromotedOngoing(true)
-            content.chipText(nowMs)?.let { builder.setShortCriticalText(it) }
+            // Empty critical text suppresses every chip label, including the fallback timer.
+            // Null would let Wear show the chronometer instead of an icon-only presentation.
+            builder.setShortCriticalText(content.chipText(nowMs, visible).orEmpty())
         }
         if (pinned) {
-            val icon = WearLiveUpdateIcon.create(content)
-            val ongoingStatus = Status.Builder().addPart("reading", Status.TextPart(statusText))
-            if (fresh) {
-                // Wear evaluates this timer itself, even when our process is asleep. Status timers
-                // use elapsedRealtime, while readings arriving over the Data Layer use wall time.
-                val readingElapsedRealtime = SystemClock.elapsedRealtime() -
-                    (nowMs - content.observedAtMs).coerceAtLeast(0L)
-                ongoingStatus.addTemplate("#reading# · #age#")
-                    .addPart("age", Status.StopwatchPart(readingElapsedRealtime))
+            val staticIcon = if (visible.isEmpty() || visible == setOf(WearLiveUpdateField.TREND)) {
+                Icon.createWithResource(context, smallIcon)
             } else {
-                ongoingStatus.addTemplate("#reading#")
+                val icon = WearLiveUpdateIcon.create(content, visible)
+                builder.setLargeIcon(icon)
+                Icon.createWithBitmap(icon)
             }
-            builder.setLargeIcon(icon)
+            val appName = context.getString(R.string.wear_app_name)
+            val reading = when {
+                visible.isEmpty() -> appName
+                !fresh -> statusText
+                else -> content.readingText(visible)
+            }
+            val description = when {
+                visible == WearLiveUpdateField.ALL -> "$statusText · $detail"
+                else -> reading.ifEmpty { appName }
+            }
             OngoingActivity.Builder(context, NOTIFICATION_ID, builder)
-                .setStaticIcon(Icon.createWithBitmap(icon))
+                .setStaticIcon(staticIcon)
                 .setTouchIntent(openApp)
-                .setTitle(context.getString(R.string.wear_live_title))
-                .setContentDescription("$statusText · $detail")
-                .setStatus(ongoingStatus.build())
+                .setTitle(if (visible.isEmpty()) appName else context.getString(R.string.wear_live_title))
+                .setContentDescription(description)
+                .setStatus(ongoingStatus(reading, fresh && WearLiveUpdateField.AGE in visible,
+                    nowMs - content.observedAtMs, appName))
                 .build()
                 .apply(context)
         }
         return builder.build()
+    }
+
+    private fun ongoingStatus(reading: String, showAge: Boolean, ageMs: Long, appName: String): Status {
+        if (!showAge) return Status.forPart(Status.TextPart(reading.ifEmpty { appName }))
+        // Wear advances the stopwatch even when the process sleeps. It uses elapsedRealtime,
+        // while readings arriving over the Data Layer use wall time.
+        val age = Status.StopwatchPart(SystemClock.elapsedRealtime() - ageMs.coerceAtLeast(0L))
+        if (reading.isEmpty()) return Status.Builder().addPart("age", age).build()
+        return Status.Builder().addPart("reading", Status.TextPart(reading))
+            .addTemplate("#reading# · #age#")
+            .addPart("age", age)
+            .build()
     }
 
     private fun trendIcon(content: WearLiveUpdateContent): Int = when (TrendArrowShape.resolvedTrend(content.reading?.trend)) {

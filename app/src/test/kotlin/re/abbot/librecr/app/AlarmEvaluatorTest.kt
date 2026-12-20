@@ -7,11 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import re.abbot.librecr.app.alarm.AlarmEvaluator
 import re.abbot.librecr.app.alarm.AlarmKind
+import re.abbot.librecr.app.alarm.WatchMode
 import re.abbot.librecr.app.data.AlarmSettings
 import re.abbot.librecr.app.stats.GlucoseSample
 
 class AlarmEvaluatorTest {
     private val cfg = AlarmSettings(enabled = true)
+    private val daytime = cfg.copy(activeHoursEnabled = true, activeStartMinutes = 480, activeEndMinutes = 1320)
     private val noSnooze: (AlarmKind) -> Boolean = { false }
 
     @Test
@@ -21,16 +23,28 @@ class AlarmEvaluatorTest {
 
     @Test
     fun urgentLowIgnoresActiveHours() {
-        val c = cfg.copy(activeHoursEnabled = true, activeStartMinutes = 480, activeEndMinutes = 1320)
-        // 01:40 is outside 08:00–22:00, but urgent-low must still fire.
-        assertEquals(AlarmKind.URGENT_LOW, AlarmEvaluator.evaluate(50, c, 100, noSnooze)?.kind)
+        assertEquals(AlarmKind.URGENT_LOW, AlarmEvaluator.evaluate(50, daytime, 100, noSnooze)?.kind)
+        assertNull(AlarmEvaluator.evaluate(50, daytime, 100) { it == AlarmKind.URGENT_LOW })
     }
 
     @Test
-    fun lowSuppressedOutsideActiveHours() {
-        val c = cfg.copy(activeHoursEnabled = true, activeStartMinutes = 480, activeEndMinutes = 1320)
+    fun disablingActiveHoursAllowsLowAndHighAllDayWithoutLosingTheWindow() {
+        val unrestricted = daytime.copy(activeHoursEnabled = false)
+        for (minute in 0 until 24 * 60) {
+            assertEquals(AlarmKind.LOW, AlarmEvaluator.evaluate(65, unrestricted, minute, noSnooze)?.kind)
+            assertEquals(AlarmKind.HIGH, AlarmEvaluator.evaluate(260, unrestricted, minute, noSnooze)?.kind)
+        }
+        val scheduled = unrestricted.copy(activeHoursEnabled = true)
+        assertNull(AlarmEvaluator.evaluate(65, scheduled, 479, noSnooze))
+        assertEquals(AlarmKind.LOW, AlarmEvaluator.evaluate(65, scheduled, 480, noSnooze)?.kind)
+        assertNull(AlarmEvaluator.evaluate(260, scheduled, 1320, noSnooze))
+    }
+
+    @Test
+    fun disablingActiveHoursDoesNotEnableDisabledAlarms() {
+        val c = daytime.copy(activeHoursEnabled = false, lowEnabled = false)
         assertNull(AlarmEvaluator.evaluate(65, c, 100, noSnooze))
-        assertEquals(AlarmKind.LOW, AlarmEvaluator.evaluate(65, c, 600, noSnooze)?.kind)
+        assertNull(AlarmEvaluator.evaluate(260, c.copy(enabled = false), 100, noSnooze))
     }
 
     @Test
@@ -45,14 +59,61 @@ class AlarmEvaluatorTest {
 
     @Test
     fun activeWindowWrapsMidnight() {
-        assertTrue(AlarmEvaluator.inWindow(30, 1320, 480))   // 00:30 inside 22:00–08:00
-        assertFalse(AlarmEvaluator.inWindow(600, 1320, 480)) // 10:00 outside
+        assertTrue(AlarmEvaluator.inWindow(1320, 1320, 480))
+        assertTrue(AlarmEvaluator.inWindow(0, 1320, 480))
+        assertTrue(AlarmEvaluator.inWindow(30, 1320, 480))
+        assertFalse(AlarmEvaluator.inWindow(480, 1320, 480))
+        assertFalse(AlarmEvaluator.inWindow(600, 1320, 480))
+    }
+
+    @Test
+    fun equalEndpointsAllowAlarmsAllDay() {
+        val c = daytime.copy(activeEndMinutes = 480)
+        assertEquals(AlarmKind.LOW, AlarmEvaluator.evaluate(65, c, 0, noSnooze)?.kind)
+        assertEquals(AlarmKind.HIGH, AlarmEvaluator.evaluate(260, c, 480, noSnooze)?.kind)
     }
 
     @Test
     fun rawBreachIgnoresEnableAndSnooze() {
         assertEquals(AlarmKind.HIGH, AlarmEvaluator.rawBreach(260, cfg.copy(enabled = false)))
         assertNull(AlarmEvaluator.rawBreach(120, cfg))
+    }
+
+    private val watch = cfg.copy(
+        watchGentleWakeEnabled = true, watchGentleHoursEnabled = true,
+        watchGentleStartMinutes = 22 * 60, watchGentleEndMinutes = 7 * 60,
+    )
+
+    @Test
+    fun disablingWatchHoursKeepsGentleWakeAvailableAllDay() {
+        val allDay = watch.copy(watchGentleHoursEnabled = false)
+        for (minute in 0 until 24 * 60) {
+            assertEquals(WatchMode.GENTLE_FIRST, AlarmEvaluator.watchMode(allDay, AlarmKind.LOW, minute))
+            assertEquals(WatchMode.ALONGSIDE, AlarmEvaluator.watchMode(allDay, AlarmKind.URGENT_LOW, minute))
+        }
+        val disabled = allDay.copy(watchGentleWakeEnabled = false)
+        assertEquals(WatchMode.OFF, AlarmEvaluator.watchMode(disabled, AlarmKind.LOW, 0))
+        assertEquals(WatchMode.OFF, AlarmEvaluator.watchMode(disabled, AlarmKind.URGENT_LOW, 0))
+    }
+
+    @Test
+    fun watchHoursWrapMidnightAndOnlyIncludeTheStartBoundary() {
+        assertEquals(WatchMode.GENTLE_FIRST, AlarmEvaluator.watchMode(watch, AlarmKind.HIGH, 22 * 60))
+        assertEquals(WatchMode.ALONGSIDE, AlarmEvaluator.watchMode(watch, AlarmKind.URGENT_LOW, 0))
+        assertEquals(WatchMode.OFF, AlarmEvaluator.watchMode(watch, AlarmKind.HIGH, 7 * 60))
+        assertEquals(WatchMode.OFF, AlarmEvaluator.watchMode(watch, AlarmKind.URGENT_LOW, 12 * 60))
+        val equal = watch.copy(watchGentleEndMinutes = watch.watchGentleStartMinutes)
+        assertEquals(WatchMode.GENTLE_FIRST, AlarmEvaluator.watchMode(equal, AlarmKind.PERSISTENT_HIGH, 12 * 60))
+    }
+
+    @Test
+    fun watchHoursOnlyRouteAlarmsAllowedByTheGeneralSchedule() {
+        val c = watch.copy(activeHoursEnabled = true, activeStartMinutes = 8 * 60, activeEndMinutes = 20 * 60)
+        assertNull(AlarmEvaluator.evaluate(65, c.copy(watchGentleHoursEnabled = false), 0, noSnooze))
+        val low = requireNotNull(AlarmEvaluator.evaluate(65, c, 12 * 60, noSnooze))
+        assertEquals(WatchMode.OFF, AlarmEvaluator.watchMode(c, low.kind, 12 * 60))
+        val urgent = requireNotNull(AlarmEvaluator.evaluate(50, c, 0, noSnooze))
+        assertEquals(WatchMode.ALONGSIDE, AlarmEvaluator.watchMode(c, urgent.kind, 0))
     }
 
     // ---- persistent (sustained) alarms ----
@@ -82,6 +143,15 @@ class AlarmEvaluatorTest {
         val c = AlarmSettings(enabled = true, persistentLowEnabled = true, persistentLowMgDl = 70, persistentLowMinutes = 30)
         val d = AlarmEvaluator.persistentDecision(series(35) { 60 }, now, 600, c, noSnooze)
         assertEquals(AlarmKind.PERSISTENT_LOW, d?.kind)
+    }
+
+    @Test
+    fun persistentLowRespectsTheActiveHoursSwitch() {
+        val c = daytime.copy(persistentLowEnabled = true, persistentLowMinutes = 30)
+        val samples = series(35) { 60 }
+        assertNull(AlarmEvaluator.persistentDecision(samples, now, 479, c, noSnooze))
+        val unrestricted = c.copy(activeHoursEnabled = false)
+        assertEquals(AlarmKind.PERSISTENT_LOW, AlarmEvaluator.persistentDecision(samples, now, 479, unrestricted, noSnooze)?.kind)
     }
 
     @Test

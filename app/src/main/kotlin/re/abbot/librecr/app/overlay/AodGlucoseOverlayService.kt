@@ -16,7 +16,6 @@ import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -27,7 +26,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -47,11 +45,11 @@ import re.abbot.librecr.app.widget.ChipStyle
 import re.abbot.librecr.app.widget.GlucoseWidgetModel
 import re.abbot.librecr.app.widget.GlucoseWidgetUi
 import re.abbot.librecr.app.widget.GlucoseWidgetUpdater
+import re.abbot.librecr.app.widget.WidgetBadgePainter
 import re.abbot.librecr.app.widget.WidgetChartBand
 import re.abbot.librecr.app.widget.WidgetColors
 import re.abbot.librecr.app.widget.WidgetFonts
 import re.abbot.librecr.app.widget.WidgetGlucoseRange
-import re.abbot.librecr.app.widget.badgeStyle
 import re.abbot.librecr.app.widget.chartWindowLabel
 import re.abbot.librecr.app.widget.chipStyle
 import re.abbot.librecr.app.widget.drawWidgetChart
@@ -59,7 +57,6 @@ import re.abbot.librecr.app.widget.glucoseWidgetUi
 import re.abbot.librecr.app.widget.supportingText
 import re.abbot.librecr.app.widget.tone
 import re.abbot.librecr.app.widget.widgetChartGeometry
-import re.abbot.librecr.protocol.TrendArrowShape
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -457,14 +454,9 @@ private class AodGlucoseView(
     private val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lifeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
+    private val badges = WidgetBadgePainter(context, night)
     private val labelTypeface = WidgetFonts.labelTypeface(boldTypeface)
     private val bodyTypeface = WidgetFonts.bodyTypeface(regularTypeface)
-    private val drawables = HashMap<Int, Drawable>()
     private val lifeRect = RectF()
     private val lifeClip = Path()
     private val card = AodCardLayout()
@@ -766,7 +758,7 @@ private class AodGlucoseView(
 
         valuePaint.color = ui?.range?.let { color(it.tone.accent) } ?: muted
         canvas.drawText(c.value, c.valueAt.x, c.valueAt.y, valuePaint)
-        if (ui != null && !c.badge.isEmpty) drawBadge(canvas, ui, c.badge)
+        if (ui != null && !c.badge.isEmpty) badges.drawBadge(canvas, ui, c.badge)
         c.support?.let {
             supportPaint.color = muted
             canvas.drawText(it, c.supportAt.x, c.supportAt.y, supportPaint)
@@ -781,43 +773,11 @@ private class AodGlucoseView(
             drawChart(canvas, ui, c.plot, muted)
         }
         c.age?.let {
-            drawTinted(canvas, R.drawable.glucose_widget_ic_schedule, c.ageIcon, muted)
+            badges.drawTinted(canvas, R.drawable.glucose_widget_ic_schedule, c.ageIcon, muted)
             captionPaint.color = muted
             canvas.drawText(it, c.ageAt.x, c.ageAt.y, captionPaint)
         }
         if (!c.lifeRow.isEmpty) drawSensorLife(canvas, c.lifeRow, muted)
-    }
-
-    private fun drawBadge(canvas: Canvas, ui: GlucoseWidgetUi, bounds: RectF) {
-        val style = badgeStyle(ui)
-        drawTinted(canvas, style.shape, bounds, color(style.container))
-        val content = color(style.content)
-        val icon = style.icon
-        if (icon == null) {
-            drawArrow(canvas, ui.trend, bounds, content)
-        } else {
-            val size = bounds.width() * 0.46f
-            val iconBounds = RectF(bounds.centerX() - size / 2f, bounds.centerY() - size / 2f,
-                bounds.centerX() + size / 2f, bounds.centerY() + size / 2f)
-            drawTinted(canvas, icon, iconBounds, content)
-        }
-    }
-
-    /** The shared [TrendArrowShape] glyph at 60 % of the badge, as on the widget. */
-    private fun drawArrow(canvas: Canvas, trend: String?, badge: RectF, color: Int) {
-        val rotation = TrendArrowShape.rotationDegrees(trend) ?: return
-        val size = badge.width() * 0.6f
-        val left = badge.centerX() - size / 2f
-        val top = badge.centerY() - size / 2f
-        arrowPaint.color = color
-        arrowPaint.strokeWidth = size * TrendArrowShape.STROKE_FRACTION
-        canvas.save()
-        canvas.scale(TrendArrowShape.SCALE, TrendArrowShape.SCALE, badge.centerX(), badge.centerY())
-        canvas.rotate(rotation, badge.centerX(), badge.centerY())
-        TrendArrowShape.SEGMENTS.forEach { s ->
-            canvas.drawLine(left + s.x0 * size, top + s.y0 * size, left + s.x1 * size, top + s.y1 * size, arrowPaint)
-        }
-        canvas.restore()
     }
 
     private fun drawChip(canvas: Canvas, style: ChipStyle) {
@@ -953,13 +913,6 @@ private class AodGlucoseView(
         FONT_THIN -> WidgetFonts.lightDisplayTypeface(regularTypeface)
         FONT_REGULAR -> WidgetFonts.displayTypeface(Typeface.NORMAL, regularTypeface)
         else -> WidgetFonts.displayTypeface(Typeface.BOLD, boldTypeface)
-    }
-
-    private fun drawTinted(canvas: Canvas, @DrawableRes id: Int, bounds: RectF, color: Int) {
-        val drawable = drawables.getOrPut(id) { requireNotNull(ContextCompat.getDrawable(context, id)).mutate() }
-        drawable.setBounds(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt())
-        drawable.setTint(color)
-        drawable.draw(canvas)
     }
 
     private fun color(provider: ColorProvider): Int = provider.getColor(night).toArgb()

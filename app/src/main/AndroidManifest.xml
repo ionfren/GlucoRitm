@@ -41,6 +41,7 @@
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
     <queries>
+        <package android:name="com.google.android.projection.gearhead" />
         <package android:name="me.hufman.androidautoidrive" />
         <!-- Both car libraries declare a provider query; this addon does not use AAIdrive CDS. -->
         <provider android:authorities="io.bimmergestalt.cardata.provider"
@@ -59,6 +60,26 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="com.google.android.gms.car.application.theme"
+            android:resource="@style/Theme.GlucoRitm.Auto" />
+        <meta-data
+            android:name="androidx.car.app.TintableAttributionIcon"
+            android:resource="@drawable/ic_notification_glucose" />
+
+        <!-- Discoverable only after opting in. The browser also verifies the Android Auto caller. -->
+        <service
+            android:name=".auto.GlucoseMediaBrowserService"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".auto.AndroidAutoNotificationActionService"

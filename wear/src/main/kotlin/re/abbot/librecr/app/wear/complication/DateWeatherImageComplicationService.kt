@@ -38,7 +38,7 @@ class DateWeatherImageComplicationService : SuspendingTimelineComplicationDataSo
         val now = Instant.now()
         val tapAction = dateWeatherTapAction()
         return ComplicationDataTimeline(
-            defaultComplicationData = imageData(LocalDate.ofInstant(now, zone), weather?.at(now), tapAction),
+            defaultComplicationData = imageData(now.atZone(zone).toLocalDate(), weather?.at(now), tapAction),
             timelineEntries = dateWeatherFrames(now, zone, weather).map { frame ->
                 TimelineEntry(
                     validity = TimeInterval(frame.start, frame.end),
@@ -116,11 +116,11 @@ internal data class DateWeatherFrame(
 
 // The watch face can change the date and mark an old reading even before its next update request.
 internal fun dateWeatherFrames(now: Instant, zone: ZoneId, weather: CurrentWeather?): List<DateWeatherFrame> {
-    val tomorrow = LocalDate.ofInstant(now, zone).plusDays(1)
+    val tomorrow = now.atZone(zone).toLocalDate().plusDays(1)
     val midnight = tomorrow.atStartOfDay(zone).toInstant()
     val end = tomorrow.plusDays(1).atStartOfDay(zone).toInstant()
     val freshUntil = weather?.takeUnless { it.isStale }?.freshUntil?.takeIf { it > now && it < end }
     return listOfNotNull(midnight, end, freshUntil).distinct().sorted().zipWithNext { start, stop ->
-        DateWeatherFrame(start, stop, LocalDate.ofInstant(start, zone), weather?.at(start))
+        DateWeatherFrame(start, stop, start.atZone(zone).toLocalDate(), weather?.at(start))
     }
 }

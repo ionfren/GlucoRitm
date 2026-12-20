@@ -55,6 +55,8 @@ No Android dependencies. Runs as plain JUnit on any dev machine.
   host-rendered elapsed-time clock and, when enlarged, a three-hour sparkline.
 - **Android Auto notifications** — opt-in experimental CGM messaging card with a
   dedicated on/off switch, quiet refreshes and explicit stale/error states.
+- **Android Auto media player** — optional silent glucose card with a day/night
+  widget cover, trend, rate of change, measurement time and three-hour chart.
 - **Glucose broadcasting** — opt-in local xDrip-compatible broadcasts for other
   Android apps, including the original timestamp, trend and delta per minute.
 
@@ -71,10 +73,10 @@ No Android dependencies. Runs as plain JUnit on any dev machine.
 - Live glucose notification / Ongoing Activity: trend → value → delta/min → minutes since the
   reading, for direct BLE and phone-relayed readings. On Wear OS 7, also requests native Live
   Update promotion (subject to system settings and the watch manufacturer's implementation).
-- The ongoing activity icon contains a monochrome trend arrow, glucose, delta and the reading's
+- By default the ongoing activity icon contains a monochrome trend arrow, glucose, delta and the reading's
   clock time. The complete text appears in the notification and launcher Recents; tiny
   watch-face indicators may only show the icon. The regular app launcher icon stays unchanged.
-- The Wear OS 7 status chip shows the trend arrow, glucose and delta (two spaces on each side of
+- The full Wear OS 7 status chip shows the trend arrow, glucose and delta (two spaces on each side of
   the middle dot) and the minutes since the reading: `120  ·  -2 · <1 m.`, then `1 m.`, … An NA
   packet shows `NA · <1 m.`. Wear never re-renders this critical text, and it outranks a
   chronometer in the chip, so the app reposts each new minute. The card header shows a system
@@ -95,6 +97,15 @@ No Android dependencies. Runs as plain JUnit on any dev machine.
   notification remains.
   Values expire after the existing 330-second display window; relayed cards also have an OS
   timeout. The existing stale-complication alarm refreshes the notification without extra alarms.
+- In **Live Updates**, choose **Full** (default), **Custom** or **App icon only**. Tap **Custom**
+  to select any combination of trend arrow, glucose, delta and time since the reading. Keep at
+  least one item selected. Changes apply immediately. Switching modes or hiding Live Updates
+  preserves the custom selection.
+- Wear OS requires a chip icon. When trend is off, the app icon appears next to the selected
+  text, for example `+2 · 2 m.` or `120`. Arrow alone and app icon alone have no chip text.
+  The same selection applies to Recents and legacy Ongoing Activity indicators. Static bitmaps
+  use the reading's clock time for the time field. The notification card retains its full details,
+  system timer and expiry. Hiding the time field skips the chip's minute updates.
 
 ---
 
@@ -297,6 +308,37 @@ vehicle. Installing this APK does not enable Google's widget rollout.
 In the AARE BMW build with widget theme support, widgets use the same day/night
 setting as the car maps on Android 16+. Select **Colors → Car's day/night** in AARE
 to follow the signal sent by the head unit.
+
+### Experimental Android Auto media player
+
+Enable **Settings → Android Auto → Media player → Show glucose in the player**
+on the phone before connecting. Open **GlucoRitm** in Android Auto and tap **Play**.
+On [versions with multiple media cards](https://www.androidauthority.com/android-auto-multiple-media-cards-switching-rollout-3671893/),
+swipe between GlucoRitm and your music app. Android Auto chooses which sessions
+to show, where to put the cards and how much of the artwork and text to display.
+If you enabled the player during a drive, reconnect to refresh the launcher.
+
+The player is off by default and independent of GlucoRitm notifications. It uses
+the [media browser and session](https://developer.android.com/training/cars/media/create-media-browser/lifecycle)
+pattern used by [GlucoDataAuto](https://github.com/pachi81/GlucoDataAuto).
+It never plays sound or requests audio focus. The session starts paused. Updates
+continue while paused so switching back from music shows the latest reading.
+Stop clears the session display until Play. Disconnecting or disabling the player
+clears the reading from the session and browser. While connected, other media
+controls on the phone and paired devices may also show the glucose data.
+
+The title uses your selected unit, trend arrow and rate per minute. The subtitle
+shows the age and original measurement time. The cover uses the widget colors,
+trend badge and three-hour chart. At six minutes, or when the sensor reports
+an error or an unavailable reading, the value and chart give way to a status.
+Refreshes depend on the app process and the host. Android Auto themes its controls,
+and **Cover art theme** follows the phone by default. Choose **Light** or **Dark**
+if the car uses a different theme. The settings preview uses sample data.
+
+This is a local experiment for projected Android Auto. A silent glucose display
+falls outside the [audio media category](https://developer.android.com/training/cars/media).
+Android Auto may filter sideloaded apps. See the [DHU testing guide](https://developer.android.com/training/cars/testing/dhu)
+for a development setup.
 
 ### Experimental Android Auto notification
 

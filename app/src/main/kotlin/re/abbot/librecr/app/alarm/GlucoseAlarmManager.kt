@@ -102,7 +102,7 @@ object GlucoseAlarmManager {
         val decision = immediate ?: persistent ?: return
         if (firing != decision.kind) {
             firing = decision.kind
-            val watch = watchMode(config, decision.kind, minute)
+            val watch = AlarmEvaluator.watchMode(config, decision.kind, minute)
             BleLog.log("alarm FIRE kind=${decision.kind} mgdl=${decision.mgDl} watch=$watch")
             deliver(context, decision.kind, decision.mgDl, config.snoozeMinutes, unit, watch)
         }
@@ -123,23 +123,6 @@ object GlucoseAlarmManager {
         cancel(context)
         stopFeedback("stop")
         WatchAlarmRelay.dismiss(context, "stop")
-    }
-
-    /** How the watch takes part in an alarm (gentle night wake, see [WatchAlarmRelay]). */
-    private enum class WatchMode {
-        /** Phone only, as before. */
-        OFF,
-        /** Gentle vibration on the watch first; the phone rings only if nobody answers there. */
-        GENTLE_FIRST,
-        /** Urgent: the phone rings at once and the watch vibrates at full strength with it. */
-        ALONGSIDE,
-    }
-
-    private fun watchMode(config: AlarmSettings, kind: AlarmKind, minute: Int): WatchMode = when {
-        !config.watchGentleWakeEnabled -> WatchMode.OFF
-        !AlarmEvaluator.inWindow(minute, config.watchGentleStartMinutes, config.watchGentleEndMinutes) -> WatchMode.OFF
-        kind == AlarmKind.URGENT_LOW -> WatchMode.ALONGSIDE
-        else -> WatchMode.GENTLE_FIRST
     }
 
     private fun deliver(
@@ -224,7 +207,7 @@ object GlucoseAlarmManager {
     }
 
     /**
-     * Sample LOW alarm through the gentle night wake, whatever the hour: the watch vibrates first
+     * Sample LOW alarm through gentle wake at any hour. The watch vibrates first
      * and the phone rings after [WatchAlarmRelay.ESCALATE_AFTER_MS] if it is not answered there.
      */
     fun fireWatchTest(context: Context, snoozeMinutes: Int, unit: GlucoseUnit = GlucoseUnit.MG_DL) {

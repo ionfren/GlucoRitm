@@ -6,6 +6,15 @@
     <string name="wear_live_pin">Activează Live Updates</string>
     <string name="wear_live_unpin">Ascunde Live Updates</string>
     <string name="wear_live_options">Live Updates</string>
-    <string name="wear_live_description">Trend, glicemie, delta și timpul de la citire. Afișarea pe cadran depinde de ceas.</string>
+    <string name="wear_live_description">Atinge „Personalizat” pentru a alege ce apare pe cadran.</string>
+    <string name="wear_live_display_full">Complet</string>
+    <string name="wear_live_display_custom">Personalizat</string>
+    <string name="wear_live_display_app_icon">Doar iconița aplicației</string>
+    <string name="wear_live_field_trend">Săgeată de trend</string>
+    <string name="wear_live_field_glucose">Glicemie</string>
+    <string name="wear_live_field_delta">Delta</string>
+    <string name="wear_live_field_age">Timp de la citire</string>
+    <string name="wear_live_keep_one">Păstrează cel puțin un element bifat.</string>
+    <string name="wear_live_done">Gata</string>
     <string name="wear_live_close">Închide</string>
 </resources>

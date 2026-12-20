@@ -1,5 +1,6 @@
 package re.abbot.librecr.app.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,8 +42,13 @@ fun AlarmsScreen(modifier: Modifier = Modifier) {
     var a by remember { mutableStateOf(appSettings.alarms) }
 
     fun persist(next: AlarmSettings) {
+        if (next == a) return
+        val previous = a
         a = next
-        scope.launch { GlucoRitm.settings.setAlarms(next) }
+        scope.launch {
+            GlucoRitm.settings.setAlarms(next)
+            StalenessWatchdog.onSettingsChanged(ctx, previous, next)
+        }
     }
 
     Column(
@@ -55,6 +61,48 @@ fun AlarmsScreen(modifier: Modifier = Modifier) {
         SectionCard(stringResource(R.string.title_alarms)) {
             SettingsSwitchRow(stringResource(R.string.alarms_enable), a.enabled) { persist(a.copy(enabled = it)) }
             Text(stringResource(R.string.alarms_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        SectionCard(stringResource(R.string.alarms_hours_section)) {
+            AlarmHours(
+                label = R.string.alarms_hours_enable,
+                enabled = a.activeHoursEnabled,
+                start = a.activeStartMinutes,
+                end = a.activeEndMinutes,
+                onEnabledChange = { persist(a.copy(activeHoursEnabled = it)) },
+                onStartChange = { persist(a.copy(activeStartMinutes = it)) },
+                onEndChange = { persist(a.copy(activeEndMinutes = it)) },
+                description = when {
+                    !a.activeHoursEnabled -> R.string.alarms_hours_off
+                    a.activeStartMinutes == a.activeEndMinutes -> R.string.alarms_hours_all_day
+                    else -> R.string.alarms_hours_desc
+                },
+            )
+        }
+
+        SectionCard(stringResource(R.string.alarms_watch_section)) {
+            SettingsSwitchRow(stringResource(R.string.alarms_watch_enable), a.watchGentleWakeEnabled) {
+                persist(a.copy(watchGentleWakeEnabled = it))
+            }
+            AlarmHours(
+                label = R.string.alarms_watch_hours_enable,
+                enabled = a.watchGentleHoursEnabled,
+                start = a.watchGentleStartMinutes,
+                end = a.watchGentleEndMinutes,
+                onEnabledChange = { persist(a.copy(watchGentleHoursEnabled = it)) },
+                onStartChange = { persist(a.copy(watchGentleStartMinutes = it)) },
+                onEndChange = { persist(a.copy(watchGentleEndMinutes = it)) },
+                description = when {
+                    !a.watchGentleWakeEnabled -> R.string.alarms_watch_disabled
+                    !a.watchGentleHoursEnabled -> R.string.alarms_watch_hours_off
+                    a.watchGentleStartMinutes == a.watchGentleEndMinutes -> R.string.alarms_watch_hours_all_day
+                    else -> R.string.alarms_watch_hours_desc
+                },
+            )
+            Text(stringResource(R.string.alarms_watch_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            FilledTonalButton(onClick = { GlucoseAlarmManager.fireWatchTest(ctx, a.snoozeMinutes, unit) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.alarms_watch_test))
+            }
         }
 
         SectionCard(stringResource(R.string.alarms_low_section)) {
@@ -79,43 +127,6 @@ fun AlarmsScreen(modifier: Modifier = Modifier) {
             )
         }
 
-        SectionCard(stringResource(R.string.alarms_hours_section)) {
-            SettingsSwitchRow(stringResource(R.string.alarms_hours_enable), a.activeHoursEnabled) { persist(a.copy(activeHoursEnabled = it)) }
-            Text("${stringResource(R.string.alarms_start)}: ${hhmm(a.activeStartMinutes)}", fontWeight = FontWeight.SemiBold)
-            Slider(
-                value = a.activeStartMinutes.toFloat(),
-                onValueChange = { persist(a.copy(activeStartMinutes = (it / 15).toInt() * 15)) },
-                valueRange = 0f..1425f,
-                enabled = a.activeHoursEnabled,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text("${stringResource(R.string.alarms_end)}: ${hhmm(a.activeEndMinutes)}", fontWeight = FontWeight.SemiBold)
-            Slider(
-                value = a.activeEndMinutes.toFloat(),
-                onValueChange = { persist(a.copy(activeEndMinutes = (it / 15).toInt() * 15)) },
-                valueRange = 0f..1425f,
-                enabled = a.activeHoursEnabled,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(stringResource(R.string.alarms_hours_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        SectionCard(stringResource(R.string.alarms_watch_section)) {
-            SettingsSwitchRow(stringResource(R.string.alarms_watch_enable), a.watchGentleWakeEnabled) {
-                persist(a.copy(watchGentleWakeEnabled = it))
-            }
-            TimeSlider(stringResource(R.string.alarms_start), a.watchGentleStartMinutes, a.watchGentleWakeEnabled) {
-                persist(a.copy(watchGentleStartMinutes = it))
-            }
-            TimeSlider(stringResource(R.string.alarms_end), a.watchGentleEndMinutes, a.watchGentleWakeEnabled) {
-                persist(a.copy(watchGentleEndMinutes = it))
-            }
-            Text(stringResource(R.string.alarms_watch_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            FilledTonalButton(onClick = { GlucoseAlarmManager.fireWatchTest(ctx, a.snoozeMinutes, unit) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.alarms_watch_test))
-            }
-        }
-
         SectionCard(stringResource(R.string.alarms_persistent_section)) {
             SettingsSwitchRow(stringResource(R.string.alarms_persistent_high), a.persistentHighEnabled) { persist(a.copy(persistentHighEnabled = it)) }
             ThresholdSlider(stringResource(R.string.alarms_persistent_high_th), a.persistentHighMgDl, 140..350, unit) { persist(a.copy(persistentHighMgDl = it)) }
@@ -129,8 +140,6 @@ fun AlarmsScreen(modifier: Modifier = Modifier) {
         SectionCard(stringResource(R.string.alarms_staleness_section)) {
             SettingsSwitchRow(stringResource(R.string.alarms_staleness), a.stalenessEnabled) {
                 persist(a.copy(stalenessEnabled = it))
-                // Immediate side effect: OFF clears any scheduled check + posted alert; ON arms now.
-                StalenessWatchdog.onSettingChanged(ctx, it)
             }
             Text(stringResource(R.string.alarms_staleness_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
@@ -171,15 +180,37 @@ private fun DurationSlider(label: String, minutes: Int, onChange: (Int) -> Unit)
     )
 }
 
+@Composable
+private fun AlarmHours(
+    @StringRes label: Int,
+    enabled: Boolean,
+    start: Int,
+    end: Int,
+    onEnabledChange: (Boolean) -> Unit,
+    onStartChange: (Int) -> Unit,
+    onEndChange: (Int) -> Unit,
+    @StringRes description: Int,
+) {
+    SettingsSwitchRow(stringResource(label), enabled, onEnabledChange)
+    if (enabled) {
+        TimeSlider(stringResource(R.string.alarms_start), start, onStartChange)
+        TimeSlider(stringResource(R.string.alarms_end), end, onEndChange)
+    }
+    Text(
+        stringResource(description),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
 /** Time of day in 15-minute steps. */
 @Composable
-private fun TimeSlider(label: String, minutes: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+private fun TimeSlider(label: String, minutes: Int, onChange: (Int) -> Unit) {
     Text("$label: ${hhmm(minutes)}", fontWeight = FontWeight.SemiBold)
     Slider(
         value = minutes.toFloat(),
         onValueChange = { onChange((it / 15).toInt() * 15) },
         valueRange = 0f..1425f,
-        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
     )
 }

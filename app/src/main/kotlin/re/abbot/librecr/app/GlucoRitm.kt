@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import re.abbot.librecr.app.alarm.GlucoseAlarmManager
+import re.abbot.librecr.app.auto.AndroidAutoGlucoseNotifications
+import re.abbot.librecr.app.auto.AndroidAutoMedia
 import re.abbot.librecr.app.ble.SensorConnectionManager
 import re.abbot.librecr.app.broadcast.GlucoseBroadcast
 import re.abbot.librecr.app.data.GlucoseHistoryStore
@@ -26,7 +28,6 @@ import re.abbot.librecr.app.wear.WearDataSync
 import re.abbot.librecr.app.wear.AutomaticSensorHandoff
 import re.abbot.librecr.app.wear.ReceiverSessionBackup
 import re.abbot.librecr.app.widget.GlucoseWidgetUpdater
-import re.abbot.librecr.app.auto.AndroidAutoGlucoseNotifications
 
 /**
  * Minimal process-wide graph so the foreground service (which owns the
@@ -174,6 +175,7 @@ object GlucoRitm {
         GlucoseWidgetUpdater.start(app)
         GlucoseBroadcast.start(app)
         AndroidAutoGlucoseNotifications.start(app)
+        AndroidAutoMedia.start(app)
     }
 
     /**

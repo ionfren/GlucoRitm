@@ -140,6 +140,32 @@ class WearLiveUpdateContentTest {
     }
 
     @Test
+    fun `custom chip and Recents do not reintroduce hidden fields on unavailable readings`() {
+        val noValue = content(live = GlucoseUi(null, "RISING", 101, false, receivedAt))
+        val deltaAndAge = setOf(WearLiveUpdateField.DELTA, WearLiveUpdateField.AGE)
+        val trend = setOf(WearLiveUpdateField.TREND)
+        val age = setOf(WearLiveUpdateField.AGE)
+        assertEquals("NA · 2 m.", noValue.chipText(receivedAt + 125_000L, deltaAndAge))
+        assertEquals("NA", noValue.readingText(deltaAndAge))
+        assertEquals("", noValue.readingText(trend))
+        assertEquals("", noValue.chipText(receivedAt, trend))
+        assertEquals("<1 m.", noValue.chipText(receivedAt, age))
+        assertEquals("", noValue.readingText(age))
+        assertNull(content(nowMs = receivedAt + WEAR_GLUCOSE_DISPLAY_HOLD_MS)
+            .chipText(receivedAt + WEAR_GLUCOSE_DISPLAY_HOLD_MS, deltaAndAge))
+    }
+
+    @Test
+    fun `custom fields preserve signs and conversion in mmol and drop separators for missing fields`() {
+        val sample = content(reading = persisted.copy(mgDL = 108, deltaMgDlPerMin = -3.6), unit = GlucoseUnit.MMOL_L)
+        val deltaAndAge = setOf(WearLiveUpdateField.DELTA, WearLiveUpdateField.AGE)
+        assertEquals("-0.2 · 2 m.", sample.chipText(receivedAt + 125_000L, deltaAndAge))
+        assertEquals("Δ -0.2", sample.readingText(deltaAndAge))
+        assertEquals("6.0", sample.chipText(receivedAt, setOf(WearLiveUpdateField.GLUCOSE)))
+        assertEquals("↗", sample.readingText(setOf(WearLiveUpdateField.TREND)))
+    }
+
+    @Test
     fun `missing timestamp is never shown and clock skew cannot make a negative age`() {
         assertNull(content(reading = persisted.copy(receivedAtMs = 0L)).reading)
         assertNull(content(reading = null).nextRefreshDelayMs(receivedAt))

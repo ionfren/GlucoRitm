@@ -14,10 +14,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import re.abbot.librecr.app.GlucoRitm
+import re.abbot.librecr.app.R
 import re.abbot.librecr.app.data.SensorStateStore
 import re.abbot.librecr.app.data.WearAppearanceSettings
 import re.abbot.librecr.app.wear.WearDataSync
@@ -42,6 +44,7 @@ class WearLiveUpdatesNotificationTest {
             GlucoRitm.appearance.save(WearAppearanceSettings())
         }
         GlucoRitm.manager.clearSensorStatus()
+        WearLiveUpdatesNotifier.setDisplayMode(context, WearLiveUpdateDisplayMode.FULL)
         WearLiveUpdatesNotifier.setEnabled(context, true)
         val manager = context.getSystemService(NotificationManager::class.java)
         val now = System.currentTimeMillis()
@@ -143,6 +146,7 @@ class WearLiveUpdatesNotificationTest {
             GlucoRitm.appearance.save(WearAppearanceSettings())
         }
         GlucoRitm.manager.clearSensorStatus()
+        WearLiveUpdatesNotifier.setDisplayMode(context, WearLiveUpdateDisplayMode.FULL)
         WearLiveUpdatesNotifier.setEnabled(context, true)
         val manager = context.getSystemService(NotificationManager::class.java)
         val preferences = context.getSharedPreferences("wear_live_updates", Context.MODE_PRIVATE)
@@ -199,6 +203,162 @@ class WearLiveUpdatesNotificationTest {
             assertTrue(manager.activeNotifications.none { it.id == 1 })
         } finally {
             manager.cancel(probeId)
+        }
+    }
+
+    @Test
+    fun iconOnlyIsSavedSeparatelyAndSwitchesBackWithoutDuplicateCards() {
+        assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gwear"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.executeShellCommand(
+                "pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS",
+            ).close()
+        }
+        GlucoRitm.init(context)
+        runBlocking { GlucoRitm.store.clearSession() }
+        GlucoRitm.manager.clearSensorStatus()
+        val previousMode = WearLiveUpdatesNotifier.displayMode.value
+        val previousEnabled = WearLiveUpdatesNotifier.enabled.value
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val lifeCount = maxOf(20_000, (GlucoRitm.manager.glucose.value?.lifeCount ?: 0) + 1)
+        val reading = SensorStateStore.LastGlucose(lifeCount, 120, "RISING", System.currentTimeMillis(), 2.0)
+        try {
+            WearLiveUpdatesNotifier.setDisplayMode(context, WearLiveUpdateDisplayMode.FULL)
+            WearLiveUpdatesNotifier.setEnabled(context, true)
+            GlucoRitm.manager.acceptRemoteGlucose(reading)
+            await { manager.activeNotifications.any { it.id == 1 && it.notification.title() == "↗ 120 Δ +2" } }
+            WearLiveUpdatesNotifier.setDisplayMode(context, WearLiveUpdateDisplayMode.APP_ICON)
+            await {
+                manager.activeNotifications.any {
+                    it.id == 1 && it.notification.smallIcon.resId == R.drawable.ic_launcher_monochrome
+                }
+            }
+            val icon = manager.activeNotifications.single { it.id == 1 }.notification
+            if (Build.VERSION.SDK_INT >= 36) {
+                assertEquals("", icon.extras.getString("android.shortCriticalText"))
+                assertTrue(icon.hasPromotableCharacteristics())
+            }
+            assertNull("No glucose bitmap in icon-only mode", icon.getLargeIcon())
+            val ongoing = requireNotNull(OngoingActivity.recoverOngoingActivity(context))
+            assertEquals(R.drawable.ic_launcher_monochrome, ongoing.staticIcon.resId)
+            val status = requireNotNull(ongoing.status)
+            val now = SystemClock.elapsedRealtime()
+            assertEquals(context.getString(R.string.wear_app_name), status.getText(context, now).toString())
+            assertEquals(status.getText(context, now).toString(), status.getText(context, now + 65_000L).toString())
+            assertEquals(Long.MAX_VALUE, status.getNextChangeTimeMillis(now))
+            val preferences = context.getSharedPreferences("wear_live_updates", Context.MODE_PRIVATE)
+            assertEquals(WearLiveUpdateDisplayMode.APP_ICON,
+                WearLiveUpdateDisplayMode.fromPreference(preferences.getString("display_mode", null)))
+
+            WearLiveUpdatesNotifier.setEnabled(context, false)
+            await { manager.activeNotifications.none { it.id == 1 } }
+            assertEquals(WearLiveUpdateDisplayMode.APP_ICON, WearLiveUpdatesNotifier.displayMode.value)
+            WearLiveUpdatesNotifier.setEnabled(context, true)
+            await { manager.activeNotifications.any { it.id == 1 } }
+            assertEquals(R.drawable.ic_launcher_monochrome,
+                manager.activeNotifications.single { it.id == 1 }.notification.smallIcon.resId)
+
+            val newer = reading.copy(lifeCount = lifeCount + 1, mgDL = 125, receivedAtMs = System.currentTimeMillis())
+            GlucoRitm.manager.acceptRemoteGlucose(newer)
+            await { manager.activeNotifications.any { it.id == 1 && it.notification.title() == "↗ 125 Δ +2" } }
+            assertEquals(R.drawable.ic_launcher_monochrome,
+                manager.activeNotifications.single { it.id == 1 }.notification.smallIcon.resId)
+            WearLiveUpdatesNotifier.setDisplayMode(context, WearLiveUpdateDisplayMode.FULL)
+            await {
+                manager.activeNotifications.any {
+                    it.id == 1 && it.notification.smallIcon.resId == R.drawable.ic_notification_trend_rising
+                }
+            }
+            val full = manager.activeNotifications.single { it.id == 1 }.notification
+            if (Build.VERSION.SDK_INT >= 36) assertTrue(full.extras.getString("android.shortCriticalText")!!.startsWith("125  ·  +2 · "))
+            assertNotNull(full.getLargeIcon())
+            assertEquals(1, manager.activeNotifications.count { it.id == 1 })
+        } finally {
+            WearLiveUpdatesNotifier.setDisplayMode(context, previousMode)
+            WearLiveUpdatesNotifier.setEnabled(context, previousEnabled)
+        }
+    }
+
+    @Test
+    fun customFieldsFilterChipAndRecentsAndSurviveOtherModes() {
+        assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gwear"))
+        assumeTrue(Build.VERSION.SDK_INT >= 36)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
+            "pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS",
+        ).close()
+        GlucoRitm.init(context)
+        runBlocking {
+            GlucoRitm.store.clearSession()
+            GlucoRitm.appearance.save(WearAppearanceSettings())
+        }
+        GlucoRitm.manager.clearSensorStatus()
+        val notifier = WearLiveUpdatesNotifier
+        val previousMode = notifier.displayMode.value
+        val previousFields = notifier.customFields.value
+        val previousEnabled = notifier.enabled.value
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val lifeCount = maxOf(20_000, (GlucoRitm.manager.glucose.value?.lifeCount ?: 0) + 1)
+        val reading = SensorStateStore.LastGlucose(lifeCount, 120, "RISING", System.currentTimeMillis() - 125_000L, 2.0)
+        fun expect(label: String, icon: Int, statusText: String?, showAge: Boolean): Notification {
+            await {
+                manager.activeNotifications.singleOrNull { it.id == 1 }?.notification?.let {
+                    it.smallIcon.resId == icon && it.extras.getString("android.shortCriticalText") == label
+                } == true
+            }
+            val card = manager.activeNotifications.single { it.id == 1 }.notification
+            assertEquals("↗ 120 Δ +2", card.title())
+            assertEquals(reading.receivedAtMs, card.`when`)
+            assertTrue(card.hasPromotableCharacteristics())
+            assertTrue(card.timeoutAfter in 1L..205_000L)
+            val status = requireNotNull(OngoingActivity.recoverOngoingActivity(context)?.status)
+            val now = SystemClock.elapsedRealtime()
+            val text = status.getText(context, now).toString()
+            assertEquals(showAge, text != status.getText(context, now + 65_000L).toString())
+            when {
+                statusText == null -> assertEquals(setOf("age"), status.partNames)
+                showAge -> assertTrue(text, text.startsWith("$statusText · "))
+                else -> assertEquals(statusText, text)
+            }
+            return card
+        }
+        val deltaAndAge = setOf(WearLiveUpdateField.DELTA, WearLiveUpdateField.AGE)
+        val app = R.drawable.ic_launcher_monochrome
+        val arrow = R.drawable.ic_notification_trend_rising
+        try {
+            notifier.setEnabled(context, false)
+            notifier.setCustomFields(context, deltaAndAge)
+            notifier.setDisplayMode(context, WearLiveUpdateDisplayMode.CUSTOM)
+            GlucoRitm.manager.acceptRemoteGlucose(reading)
+            assertFalse(notifier.enabled.value)
+            notifier.setEnabled(context, true)
+            expect("+2 · 2 m.", app, "Δ +2", true)
+            notifier.setDisplayMode(context, WearLiveUpdateDisplayMode.FULL)
+            expect("120  ·  +2 · 2 m.", arrow, "↗ 120 Δ +2", true)
+            notifier.setDisplayMode(context, WearLiveUpdateDisplayMode.CUSTOM)
+            expect("+2 · 2 m.", app, "Δ +2", true)
+            notifier.setCustomFields(context, setOf(WearLiveUpdateField.AGE))
+            expect("2 m.", app, null, true)
+            notifier.setCustomFields(context, setOf(WearLiveUpdateField.GLUCOSE))
+            assertNotNull(expect("120", app, "120", false).getLargeIcon())
+            notifier.setCustomFields(context, setOf(WearLiveUpdateField.TREND))
+            assertNull(expect("", arrow, "↗", false).getLargeIcon())
+            assertEquals(arrow, OngoingActivity.recoverOngoingActivity(context)?.staticIcon?.resId)
+            notifier.setCustomFields(context, emptySet())
+            assertEquals(setOf(WearLiveUpdateField.TREND), notifier.customFields.value)
+            val prefs = context.getSharedPreferences("wear_live_updates", Context.MODE_PRIVATE)
+            assertEquals("custom", prefs.getString("display_mode", null))
+            assertEquals(setOf("trend"), prefs.getStringSet("custom_fields", null))
+            notifier.setEnabled(context, false)
+            await { manager.activeNotifications.none { it.id == 1 } }
+            notifier.setEnabled(context, true)
+            expect("", arrow, "↗", false)
+        } finally {
+            notifier.setDisplayMode(context, previousMode)
+            notifier.setCustomFields(context, previousFields)
+            notifier.setEnabled(context, previousEnabled)
         }
     }
 

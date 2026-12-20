@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,13 +32,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +74,8 @@ import re.abbot.librecr.app.data.WearDisplayFontWeight
 import re.abbot.librecr.app.data.SensorStateStore
 import re.abbot.librecr.app.log.BleLog
 import re.abbot.librecr.app.live.WearLiveUpdatesNotifier
+import re.abbot.librecr.app.live.WearLiveUpdateDisplayMode
+import re.abbot.librecr.app.live.WearLiveUpdateField
 import re.abbot.librecr.app.log.GlucoseLatencyTracer
 import re.abbot.librecr.app.ble.ConnectionState
 import re.abbot.librecr.app.ble.isActiveGlucoseUnavailable
@@ -122,7 +139,6 @@ private fun WearTheme(content: @Composable () -> Unit) {
 @Composable
 private fun WearScreen() {
     val context = LocalContext.current
-    val liveUpdatesEnabled by WearLiveUpdatesNotifier.enabled.collectAsState()
     var showLiveOptions by remember { mutableStateOf(false) }
     // Live in-memory reading drives the UI so decode→ui is instant; the persisted DataStore value
     // is only the cold-start fallback (before the service has produced a reading this session).
@@ -204,32 +220,133 @@ private fun WearScreen() {
         }
     }
     if (showLiveOptions) {
-        Dialog(
-            onDismissRequest = { showLiveOptions = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 30.dp, vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+        LiveUpdateOptions { showLiveOptions = false }
+    }
+}
+
+@Composable
+private fun LiveUpdateOptions(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val enabled by WearLiveUpdatesNotifier.enabled.collectAsState()
+    val mode by WearLiveUpdatesNotifier.displayMode.collectAsState()
+    var editing by remember { mutableStateOf(false) }
+    Dialog(
+        onDismissRequest = { if (editing) editing = false else onClose() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val modeScroll = rememberScrollState()
+        val scroll = if (editing) rememberScrollState() else modeScroll
+        val focus = remember { FocusRequester() }
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(scroll) { focus.requestFocus() }
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .onRotaryScrollEvent { event ->
+                        scope.launch { scroll.scrollBy(event.verticalScrollPixels) }
+                        true
+                    }
+                    .focusRequester(focus).focusable()
+                    .verticalScroll(scroll)
+                    .padding(horizontal = 30.dp)
+                    .padding(top = if (editing) 12.dp else 26.dp, bottom = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (editing) 0.dp else 6.dp),
+            ) {
+                if (editing) {
+                    Text(stringResource(R.string.wear_live_display_custom), fontSize = 15.sp, lineHeight = 18.sp)
+                    LiveUpdateFields()
+                    TextButton(onClick = { editing = false }) {
+                        Text(stringResource(R.string.wear_live_done), fontSize = 14.sp)
+                    }
+                } else {
                     Text(stringResource(R.string.wear_live_options), fontSize = 18.sp)
-                    Text(stringResource(R.string.wear_live_description), fontSize = 12.sp, textAlign = TextAlign.Center)
+                    Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                        WearLiveUpdateDisplayMode.entries.forEach { displayMode ->
+                            val selected = mode == displayMode
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        WearLiveUpdatesNotifier.setDisplayMode(context, displayMode)
+                                        editing = displayMode == WearLiveUpdateDisplayMode.CUSTOM
+                                    },
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Text(
+                                    stringResource(when (displayMode) {
+                                        WearLiveUpdateDisplayMode.FULL -> R.string.wear_live_display_full
+                                        WearLiveUpdateDisplayMode.CUSTOM -> R.string.wear_live_display_custom
+                                        WearLiveUpdateDisplayMode.APP_ICON -> R.string.wear_live_display_app_icon
+                                    }),
+                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                    fontSize = 14.sp,
+                                    lineHeight = 18.sp,
+                                )
+                                if (displayMode == WearLiveUpdateDisplayMode.CUSTOM) {
+                                    Text("›", Modifier.clearAndSetSemantics {}, fontSize = 22.sp)
+                                }
+                            }
+                        }
+                    }
+                    Text(stringResource(R.string.wear_live_description), fontSize = 12.sp,
+                        lineHeight = 16.sp, textAlign = TextAlign.Center)
                     TextButton(onClick = {
-                        WearLiveUpdatesNotifier.setEnabled(context, !liveUpdatesEnabled)
-                        showLiveOptions = false
+                        WearLiveUpdatesNotifier.setEnabled(context, !enabled)
+                        onClose()
                     }) {
-                        Text(stringResource(if (liveUpdatesEnabled) R.string.wear_live_unpin else R.string.wear_live_pin),
+                        Text(stringResource(if (enabled) R.string.wear_live_unpin else R.string.wear_live_pin),
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
-                    TextButton(onClick = { showLiveOptions = false }) {
+                    TextButton(onClick = onClose) {
                         Text(stringResource(R.string.wear_live_close), fontSize = 14.sp)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LiveUpdateFields() {
+    val context = LocalContext.current
+    val fields by WearLiveUpdatesNotifier.customFields.collectAsState()
+    Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+        WearLiveUpdateField.entries.forEach { field ->
+            val checked = field in fields
+            val canToggle = !checked || fields.size > 1
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    value = checked,
+                    enabled = canToggle,
+                    role = Role.Checkbox,
+                    onValueChange = { include ->
+                        WearLiveUpdatesNotifier.setCustomFields(context, if (include) fields + field else fields - field)
+                    },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = checked, onCheckedChange = null, enabled = canToggle)
+                Text(
+                    stringResource(when (field) {
+                        WearLiveUpdateField.TREND -> R.string.wear_live_field_trend
+                        WearLiveUpdateField.GLUCOSE -> R.string.wear_live_field_glucose
+                        WearLiveUpdateField.DELTA -> R.string.wear_live_field_delta
+                        WearLiveUpdateField.AGE -> R.string.wear_live_field_age
+                    }),
+                    modifier = Modifier.padding(start = 8.dp),
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        }
+    }
+    if (fields.size == 1) {
+        Text(stringResource(R.string.wear_live_keep_one), fontSize = 12.sp,
+            lineHeight = 16.sp, textAlign = TextAlign.Center)
     }
 }
 

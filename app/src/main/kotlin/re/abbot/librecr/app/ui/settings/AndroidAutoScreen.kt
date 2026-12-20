@@ -7,18 +7,24 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,8 +36,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -45,10 +55,14 @@ import re.abbot.librecr.app.R
 import re.abbot.librecr.app.auto.AndroidAutoGlucoseNotifications
 import re.abbot.librecr.app.auto.AndroidAutoNotificationFactory
 import re.abbot.librecr.app.auto.AutoNotificationDelivery
+import re.abbot.librecr.app.auto.autoMediaArtwork
+import re.abbot.librecr.app.auto.autoMediaContext
+import re.abbot.librecr.app.data.AutoMediaTheme
 import re.abbot.librecr.app.ui.common.LocalAppSettings
 import re.abbot.librecr.app.ui.common.SectionCard
 import re.abbot.librecr.app.ui.common.SettingsSwitchRow
 import re.abbot.librecr.app.ui.common.TrendArrow
+import re.abbot.librecr.app.widget.previewGlucoseWidgetUi
 
 @Composable
 fun AndroidAutoScreen(modifier: Modifier = Modifier) {
@@ -84,7 +98,23 @@ fun AndroidAutoScreen(modifier: Modifier = Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SectionCard(stringResource(R.string.title_android_auto)) {
+        SectionCard(stringResource(R.string.auto_media_title)) {
+            SettingsSwitchRow(stringResource(R.string.auto_media_enable), settings.androidAutoMediaEnabled) { value ->
+                scope.launch { GlucoRitm.settings.setAndroidAutoMediaEnabled(value) }
+            }
+            Text(stringResource(R.string.auto_media_setup), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.auto_media_privacy), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (settings.androidAutoMediaEnabled) {
+                Text(stringResource(if (projected) R.string.auto_notification_connected else R.string.auto_media_waiting),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                MediaArtworkThemePicker(settings.androidAutoMediaTheme) { theme ->
+                    scope.launch { GlucoRitm.settings.setAndroidAutoMediaTheme(theme) }
+                }
+            }
+        }
+
+        SectionCard(stringResource(R.string.auto_notification_title)) {
             SettingsSwitchRow(stringResource(R.string.auto_notification_enable), enabled) { value ->
                 if (value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -157,6 +187,45 @@ fun AndroidAutoScreen(modifier: Modifier = Modifier) {
             }
             Text(stringResource(R.string.auto_notification_limits), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun MediaArtworkThemePicker(theme: AutoMediaTheme, onSelect: (AutoMediaTheme) -> Unit) {
+    val context = LocalContext.current
+    val unit = LocalAppSettings.current.unit
+    val artwork = remember(context, LocalConfiguration.current, theme, unit) {
+        autoMediaArtwork(autoMediaContext(context, theme), previewGlucoseWidgetUi(System.currentTimeMillis(), unit))
+            .asImageBitmap()
+    }
+    Text(stringResource(R.string.auto_media_theme), style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).selectableGroup()) {
+            AutoMediaTheme.entries.forEach { option ->
+                val label = when (option) {
+                    AutoMediaTheme.SYSTEM -> R.string.auto_media_theme_system
+                    AutoMediaTheme.LIGHT -> R.string.auto_media_theme_light
+                    AutoMediaTheme.DARK -> R.string.auto_media_theme_dark
+                }
+                val selected = option == theme
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected, role = Role.RadioButton, onClick = { onSelect(option) }),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(selected, onClick = null)
+                    Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Image(artwork, contentDescription = null, modifier = Modifier.size(112.dp).clip(MaterialTheme.shapes.medium))
+            Text(stringResource(R.string.auto_media_preview), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

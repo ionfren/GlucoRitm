@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_android_auto" translatable="false">Android Auto</string>
-    <string name="set_android_auto_s">Notificări de glicemie în mașină</string>
+    <string name="set_android_auto_s">Player și notificări de glicemie în mașină</string>
+    <string name="auto_media_title">Player media</string>
+    <string name="auto_media_enable">Afișează glicemia în player</string>
+    <string name="auto_media_setup">În Android Auto, selectează GlucoRitm și apasă Redare (▶). Playerul nu redă sunet și funcționează chiar dacă notificările GlucoRitm sunt oprite. Pe versiunile compatibile, glisează între playere.</string>
+    <string name="auto_media_waiting">Se așteaptă conectarea la Android Auto</string>
+    <string name="auto_media_privacy">Glicemia poate apărea și în alte comenzi media, inclusiv pe telefon.</string>
+    <string name="auto_media_theme">Tema copertei</string>
+    <string name="auto_media_theme_system">Ca pe telefon</string>
+    <string name="auto_media_theme_light">Luminoasă</string>
+    <string name="auto_media_theme_dark">Întunecată</string>
+    <string name="auto_media_preview">Exemplu</string>
+    <string name="auto_notification_title">Notificări de glicemie</string>
     <string name="auto_notification_enable">Notificări persistente</string>
     <string name="auto_notification_description">Afișează glicemia în mg/dL, trendul, delta pe minut și vechimea citirii cât timp telefonul este conectat la Android Auto. Actualizările sunt silențioase după prima apariție.</string>
     <string name="auto_notification_disabled">Dezactivat</string>
@@ -16,7 +27,7 @@
     <string name="auto_notification_failed">Notificarea nu a putut fi trimisă. Încearcă din nou.</string>
     <string name="auto_notification_sending">Se pregătește notificarea…</string>
     <string name="auto_notification_resend">Retrimite notificarea</string>
-    <string name="auto_notification_preview">Exemplu de conținut</string>
+    <string name="auto_notification_preview">Exemplu de notificare</string>
     <string name="auto_notification_limits">Funcție experimentală. Android Auto controlează aspectul și durata afișării cardului. Poate apărea un banner scurt la activare. Dacă închizi cardul, acesta rămâne ascuns până la reconectare sau până oprești și repornești opțiunea.</string>
     <string name="auto_notification_car_settings">În setările Android Auto, activează notificările de mesaje și afișarea primei linii a mesajelor.</string>
     <string name="auto_notification_channel">Glicemie Android Auto</string>

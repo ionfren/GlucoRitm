@@ -11,10 +11,15 @@ import re.abbot.librecr.app.data.GlucoseUnit
 import java.time.ZoneId
 
 internal enum class WearLiveUpdateMode {
-    HIDDEN, SERVICE, LIVE;
+    HIDDEN, SERVICE, LIVE, LIVE_WITHOUT_AGE;
 
     companion object {
-        fun from(enabled: Boolean, foreground: Boolean): WearLiveUpdateMode = when {
+        fun from(
+            enabled: Boolean,
+            foreground: Boolean,
+            fields: Set<WearLiveUpdateField> = WearLiveUpdateField.ALL,
+        ): WearLiveUpdateMode = when {
+            enabled && WearLiveUpdateField.AGE !in fields -> LIVE_WITHOUT_AGE
             enabled -> LIVE
             foreground -> SERVICE
             else -> HIDDEN
@@ -34,16 +39,26 @@ internal data class WearLiveUpdateNotificationKey(
     val observedAtMs: Long,
     val ageMinutes: Long?,
     val observationTime: String?,
+    val fields: Set<WearLiveUpdateField>,
 )
 
 /** Only the pinned chip shows minutes, so only it reposts when the minute changes. */
-internal fun WearLiveUpdateContent.notificationKey(pinned: Boolean, foreground: Boolean, nowMs: Long, zoneId: ZoneId = ZoneId.systemDefault()) =
-    WearLiveUpdateNotificationKey(
+internal fun WearLiveUpdateContent.notificationKey(
+    pinned: Boolean,
+    foreground: Boolean,
+    nowMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    fields: Set<WearLiveUpdateField> = WearLiveUpdateField.ALL,
+): WearLiveUpdateNotificationKey {
+    val showAge = pinned && hasFreshObservation && WearLiveUpdateField.AGE in fields
+    return WearLiveUpdateNotificationKey(
         pinned, foreground, status, value, arrow, delta, unit,
         if (hasFreshObservation) observedAtMs else 0L,
-        if (pinned && hasFreshObservation) ageMinutes(nowMs) else null,
-        if (pinned && hasFreshObservation) observationTime(zoneId) else null,
+        if (showAge) ageMinutes(nowMs) else null,
+        if (showAge) observationTime(zoneId) else null,
+        if (pinned) fields else WearLiveUpdateField.ALL,
     )
+}
 
 /** Hiding the relay display cancels both its data subscriptions and its pending delay. */
 internal suspend fun collectWearLiveUpdates(

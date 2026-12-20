@@ -6,6 +6,15 @@
     <string name="wear_live_pin">Enable Live Updates</string>
     <string name="wear_live_unpin">Hide Live Updates</string>
     <string name="wear_live_options">Live Updates</string>
-    <string name="wear_live_description">Trend, glucose, delta and time since the reading. Watch face display depends on your watch.</string>
+    <string name="wear_live_description">Tap “Custom” to choose what appears on the watch face.</string>
+    <string name="wear_live_display_full">Full</string>
+    <string name="wear_live_display_custom">Custom</string>
+    <string name="wear_live_display_app_icon">App icon only</string>
+    <string name="wear_live_field_trend">Trend arrow</string>
+    <string name="wear_live_field_glucose">Glucose</string>
+    <string name="wear_live_field_delta">Delta</string>
+    <string name="wear_live_field_age">Time since reading</string>
+    <string name="wear_live_keep_one">Keep at least one item selected.</string>
+    <string name="wear_live_done">Done</string>
     <string name="wear_live_close">Close</string>
 </resources>

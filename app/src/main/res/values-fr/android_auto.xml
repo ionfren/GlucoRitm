@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="set_android_auto_s">Notifications de glycémie en voiture</string>
+    <string name="set_android_auto_s">Lecteur et notifications de glycémie en voiture</string>
+    <string name="auto_media_title">Lecteur multimédia</string>
+    <string name="auto_media_enable">Afficher la glycémie dans le lecteur</string>
+    <string name="auto_media_setup">Dans Android Auto, sélectionnez GlucoRitm et appuyez sur Lecture (▶). Le lecteur est silencieux et fonctionne même si les notifications GlucoRitm sont désactivées. Sur les versions compatibles, balayez l’écran pour changer de lecteur.</string>
+    <string name="auto_media_waiting">En attente de connexion à Android Auto</string>
+    <string name="auto_media_privacy">Votre glycémie peut aussi apparaître dans les autres commandes multimédias, y compris sur votre téléphone.</string>
+    <string name="auto_media_theme">Thème de la pochette</string>
+    <string name="auto_media_theme_system">Comme le téléphone</string>
+    <string name="auto_media_theme_light">Clair</string>
+    <string name="auto_media_theme_dark">Sombre</string>
+    <string name="auto_media_preview">Exemple</string>
+    <string name="auto_notification_title">Notifications de glycémie</string>
     <string name="auto_notification_enable">Notifications persistantes</string>
     <string name="auto_notification_description">Affiche la glycémie en mg/dL, la tendance, le delta par minute et l\'ancienneté de la mesure lorsque le téléphone est connecté à Android Auto. Les mises à jour sont silencieuses après la première apparition.</string>
     <string name="auto_notification_disabled">Désactivé</string>
@@ -15,7 +26,7 @@
     <string name="auto_notification_failed">Impossible de publier la notification. Réessayez.</string>
     <string name="auto_notification_sending">Préparation de la notification…</string>
     <string name="auto_notification_resend">Renvoyer la notification</string>
-    <string name="auto_notification_preview">Exemple de contenu</string>
+    <string name="auto_notification_preview">Exemple de notification</string>
     <string name="auto_notification_limits">Fonction expérimentale. Android Auto contrôle l\'apparence et la durée d\'affichage de la carte. Une courte bannière peut apparaître à l\'activation. Si vous fermez la carte, elle reste masquée jusqu\'à la reconnexion ou jusqu\'à la désactivation puis réactivation de cette option.</string>
     <string name="auto_notification_car_settings">Dans les paramètres Android Auto, activez les notifications de messages et l\'affichage de la première ligne des messages.</string>
     <string name="auto_notification_channel">Glycémie Android Auto</string>

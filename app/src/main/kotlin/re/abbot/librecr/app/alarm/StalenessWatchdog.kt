@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import re.abbot.librecr.app.GlucoRitm
 import re.abbot.librecr.app.MainActivity
 import re.abbot.librecr.app.R
+import re.abbot.librecr.app.data.AlarmSettings
 import re.abbot.librecr.app.log.BleLog
 import java.util.Calendar
 
@@ -43,26 +44,41 @@ object StalenessWatchdog {
     private const val RECHECK_WHILE_STALE_MS = 15 * 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var lastLivenessMs = 0L
 
     /** Call on EVERY liveness event; cheap (one PendingIntent replace, no I/O on the caller). */
     fun onFreshReading(context: Context) {
         val app = context.applicationContext
+        lastLivenessMs = System.currentTimeMillis()
         runCatching { notificationManager(app).cancel(NOTIF_ID) }
-        schedule(app, System.currentTimeMillis() + STALE_AFTER_MS)
+        schedule(app, lastLivenessMs + STALE_AFTER_MS)
     }
 
-    /** Alarms-screen toggle: ON arms from now; OFF clears the schedule and any posted alert. */
-    fun onSettingChanged(context: Context, enabled: Boolean) {
+    /** Called after saving so a check triggered by a switch reads the new settings. */
+    fun onSettingsChanged(context: Context, previous: AlarmSettings, current: AlarmSettings) {
+        val wasEnabled = previous.enabled && previous.stalenessEnabled
+        val enabled = current.enabled && current.stalenessEnabled
+        val hoursChanged = previous.activeHoursEnabled != current.activeHoursEnabled ||
+            previous.activeStartMinutes != current.activeStartMinutes ||
+            previous.activeEndMinutes != current.activeEndMinutes
         val app = context.applicationContext
-        if (enabled) {
-            onFreshReading(app)
+        if (enabled && !wasEnabled) {
+            schedule(app, System.currentTimeMillis() + STALE_AFTER_MS)
             BleLog.log("staleness: enabled via settings — armed")
-        } else {
+        } else if (!enabled && wasEnabled) {
             runCatching { notificationManager(app).cancel(NOTIF_ID) }
             runCatching {
                 (app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.cancel(checkIntent(app))
             }
             BleLog.log("staleness: disabled via settings — schedule + notification cleared")
+        } else if (enabled && hoursChanged) {
+            // Replace a check deferred until the old window opens, even if no new reading arrives.
+            val now = System.currentTimeMillis()
+            val minute = minuteOfDay(now)
+            if (AlarmEvaluator.withinActiveHours(previous, minute)) return
+            val allowedAt = if (AlarmEvaluator.withinActiveHours(current, minute)) now
+                else nextWindowCheck(now, current)
+            schedule(app, maxOf(allowedAt, lastLivenessMs + STALE_AFTER_MS))
         }
     }
 
@@ -91,10 +107,12 @@ object StalenessWatchdog {
             return
         }
         val nowMs = System.currentTimeMillis()
-        val ageMs = nowMs - last.receivedAtMs
+        // A recent unusable reading also counts as liveness when a schedule change forces a check.
+        val lastSignalMs = maxOf(last.receivedAtMs, lastLivenessMs)
+        val ageMs = nowMs - lastSignalMs
         if (ageMs < STALE_AFTER_MS) {
             // Raced a reading that arrived after this alarm was armed; realign to it.
-            schedule(app, last.receivedAtMs + STALE_AFTER_MS)
+            schedule(app, lastSignalMs + STALE_AFTER_MS)
             return
         }
         // The staleness alert is an alarm: it obeys the master alarms switch, its own toggle,
@@ -104,14 +122,11 @@ object StalenessWatchdog {
             BleLog.log("staleness: stale but alert disabled (master=${alarms?.enabled} staleness=${alarms?.stalenessEnabled}) — disarmed until next reading")
             return
         }
-        if (alarms.activeHoursEnabled &&
-            !AlarmEvaluator.inWindow(minuteOfDay(nowMs), alarms.activeStartMinutes, alarms.activeEndMinutes)
-        ) {
+        if (!AlarmEvaluator.withinActiveHours(alarms, minuteOfDay(nowMs))) {
             // Outside alarm hours: stay silent now, alert the moment the window opens (if
             // readings resume in the meantime, that check realigns instead of alerting).
-            val windowStartMs = nextTimeAtMinuteOfDay(nowMs, alarms.activeStartMinutes) + 60_000L
             BleLog.log("staleness: stale outside alarm hours — deferred to window start")
-            schedule(app, windowStartMs)
+            schedule(app, nextWindowCheck(nowMs, alarms))
             return
         }
         val ageMin = (ageMs / 60_000L).toInt().coerceAtLeast((STALE_AFTER_MS / 60_000L).toInt())
@@ -124,6 +139,9 @@ object StalenessWatchdog {
         val cal = Calendar.getInstance().apply { timeInMillis = ms }
         return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
+
+    private fun nextWindowCheck(nowMs: Long, alarms: AlarmSettings): Long =
+        nextTimeAtMinuteOfDay(nowMs, alarms.activeStartMinutes) + 60_000L
 
     /** Next wall-clock instant (strictly after [nowMs]) falling on [minuteOfDay] — today or tomorrow. */
     private fun nextTimeAtMinuteOfDay(nowMs: Long, minuteOfDay: Int): Long {

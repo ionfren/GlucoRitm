@@ -62,9 +62,11 @@ class WearLiveUpdateDeliveryTest {
                 refresh = {
                     refreshes++
                     latestContent?.notificationKey(
-                        pinned = modes.value == WearLiveUpdateMode.LIVE,
+                        pinned = modes.value == WearLiveUpdateMode.LIVE || modes.value == WearLiveUpdateMode.LIVE_WITHOUT_AGE,
                         foreground = modes.value == WearLiveUpdateMode.SERVICE,
                         nowMs = nowMs,
+                        fields = if (modes.value == WearLiveUpdateMode.LIVE_WITHOUT_AGE) emptySet()
+                            else WearLiveUpdateField.ALL,
                     )?.let { key -> if (postedKeys.lastOrNull() != key) postedKeys += key }
                 },
                 nowMs = { nowMs },
@@ -135,6 +137,23 @@ class WearLiveUpdateDeliveryTest {
             await { h.refreshes == 2 }
             repeat(5) { yield() }
             assertEquals(1, h.waits.size)
+        } finally { job.cancelAndJoin() }
+    }
+
+    @Test
+    fun `icon display skips minute ticks and restoring full display resumes them`() = runBlocking {
+        val h = Harness(WearLiveUpdateMode.LIVE_WITHOUT_AGE, receivedAt + 10_000L)
+        h.values.emit(content())
+        val job = h.start(this)
+        try {
+            await { h.waits.size == 1 }
+            assertEquals(WEAR_GLUCOSE_DISPLAY_HOLD_MS - 10_000L, h.waits.single())
+            assertNull(h.postedKeys.last().ageMinutes)
+            h.modes.value = WearLiveUpdateMode.LIVE
+            await { h.waits.size == 2 }
+            assertEquals(60_000L, h.waits.last())
+            assertEquals(0L, h.postedKeys.last().ageMinutes)
+            assertEquals(1, h.subscriptions)
         } finally { job.cancelAndJoin() }
     }
 

@@ -7,10 +7,18 @@ enum class AlarmKind { URGENT_LOW, LOW, HIGH, PERSISTENT_HIGH, PERSISTENT_LOW }
 
 data class AlarmDecision(val kind: AlarmKind, val mgDl: Int)
 
+internal enum class WatchMode {
+    /** Phone only. */
+    OFF,
+    /** Gentle vibration first, with the phone as fallback if the watch does not answer. */
+    GENTLE_FIRST,
+    /** Urgent low rings on the phone immediately and vibrates the watch at full strength. */
+    ALONGSIDE,
+}
+
 /**
- * Pure alarm decision logic — no Android types — so it is unit-testable. Urgent-low is a safety
- * alarm: it ignores both the active-hours window and snooze. Low/high respect active hours and
- * per-kind snooze.
+ * Urgent low can trigger outside active hours.
+ * All glucose alarms respect the master switch and per-kind snooze.
  */
 object AlarmEvaluator {
     /** Raw threshold breach ignoring enable/active/snooze — used to detect a return to range. */
@@ -33,9 +41,7 @@ object AlarmEvaluator {
             return AlarmDecision(AlarmKind.URGENT_LOW, mgDl)
         }
 
-        val withinActiveHours = !config.activeHoursEnabled ||
-            inWindow(minuteOfDay, config.activeStartMinutes, config.activeEndMinutes)
-        if (!withinActiveHours) return null
+        if (!withinActiveHours(config, minuteOfDay)) return null
 
         if (config.lowEnabled && mgDl < config.lowMgDl && !isSnoozed(AlarmKind.LOW)) {
             return AlarmDecision(AlarmKind.LOW, mgDl)
@@ -46,7 +52,19 @@ object AlarmEvaluator {
         return null
     }
 
-    /** True if [minute] is inside [start, end); handles windows that wrap past midnight. */
+    fun withinActiveHours(config: AlarmSettings, minuteOfDay: Int): Boolean =
+        !config.activeHoursEnabled || inWindow(minuteOfDay, config.activeStartMinutes, config.activeEndMinutes)
+
+    /** Route an already approved alarm. Outside the watch window the phone rings directly. */
+    internal fun watchMode(config: AlarmSettings, kind: AlarmKind, minute: Int): WatchMode = when {
+        !config.watchGentleWakeEnabled -> WatchMode.OFF
+        config.watchGentleHoursEnabled &&
+            !inWindow(minute, config.watchGentleStartMinutes, config.watchGentleEndMinutes) -> WatchMode.OFF
+        kind == AlarmKind.URGENT_LOW -> WatchMode.ALONGSIDE
+        else -> WatchMode.GENTLE_FIRST
+    }
+
+    /** Start inclusive, end exclusive. The window can wrap past midnight. Equal times mean all day. */
     fun inWindow(minute: Int, start: Int, end: Int): Boolean {
         if (start == end) return true
         return if (start < end) minute in start until end else (minute >= start || minute < end)
@@ -63,10 +81,7 @@ object AlarmEvaluator {
         config: AlarmSettings,
         isSnoozed: (AlarmKind) -> Boolean,
     ): AlarmDecision? {
-        if (!config.enabled) return null
-        val withinActiveHours = !config.activeHoursEnabled ||
-            inWindow(minuteOfDay, config.activeStartMinutes, config.activeEndMinutes)
-        if (!withinActiveHours) return null
+        if (!config.enabled || !withinActiveHours(config, minuteOfDay)) return null
         val last = samples.lastOrNull() ?: return null
         if (config.persistentHighEnabled && !isSnoozed(AlarmKind.PERSISTENT_HIGH) &&
             sustained(samples, nowMs, config.persistentHighMinutes) { it >= config.persistentHighMgDl }

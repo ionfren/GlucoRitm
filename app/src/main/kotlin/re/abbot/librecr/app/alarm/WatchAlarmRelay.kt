@@ -11,9 +11,9 @@ import re.abbot.librecr.app.wear.WearDataSync
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Hands glucose alarms to the watch for the gentle night wake.
+ * Hands glucose alarms to the watch for gentle wake.
  *
- * Inside the night hours a non-urgent alarm rings on the watch first, with short, soft taps that
+ * A non-urgent alarm routed here rings on the watch first, with short, soft taps that
  * build up. The phone stays quiet and rings itself only if no watch took the message or nobody
  * answered there within [ESCALATE_AFTER_MS]. An urgent low rings on both at once, the watch at
  * full strength. Snooze/Stop pressed on the watch arrive through [onAnswer]; an answer on the

@@ -6,6 +6,15 @@
     <string name="wear_live_pin">Activer Live Updates</string>
     <string name="wear_live_unpin">Masquer Live Updates</string>
     <string name="wear_live_options">Live Updates</string>
-    <string name="wear_live_description">Tendance, glucose, delta et temps écoulé depuis la mesure. L’affichage sur le cadran dépend de la montre.</string>
+    <string name="wear_live_description">Touchez « Personnalisé » pour choisir ce qui apparaît sur le cadran.</string>
+    <string name="wear_live_display_full">Complet</string>
+    <string name="wear_live_display_custom">Personnalisé</string>
+    <string name="wear_live_display_app_icon">Icône de l’application seule</string>
+    <string name="wear_live_field_trend">Flèche de tendance</string>
+    <string name="wear_live_field_glucose">Glycémie</string>
+    <string name="wear_live_field_delta">Delta</string>
+    <string name="wear_live_field_age">Temps depuis la mesure</string>
+    <string name="wear_live_keep_one">Gardez au moins un élément coché.</string>
+    <string name="wear_live_done">Terminé</string>
     <string name="wear_live_close">Fermer</string>
 </resources>
